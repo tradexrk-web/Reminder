@@ -1,0 +1,338 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  ADMIN
+  MANAGER
+  USER
+}
+
+enum ReminderStatus {
+  DRAFT
+  SCHEDULED
+  PROCESSING
+  SENT
+  FAILED
+  CANCELLED
+  PAUSED
+}
+
+enum OccurrenceStatus {
+  SCHEDULED
+  PROCESSING
+  SENT
+  FAILED
+  CANCELLED
+  PAUSED
+  OVERDUE
+}
+
+enum RecipientType {
+  TO
+  CC
+  BCC
+}
+
+enum RecurrencePattern {
+  DAILY
+  WEEKLY
+  MONTHLY
+  ANNUALLY
+  WEEKDAYS
+  CUSTOM
+}
+
+enum CustomRecurrenceUnit {
+  DAYS
+  WEEKS
+  MONTHS
+  YEARS
+}
+
+enum MonthlyRecurrenceMode {
+  DATE
+  WEEKDAY
+}
+
+enum RecurringScheduleStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+  COMPLETED
+}
+
+enum DeliveryAttemptStatus {
+  ACCEPTED
+  FAILED
+}
+
+enum NotificationType {
+  REMINDER_SENT
+  REMINDER_FAILED
+  REMINDER_CANCELLED
+  SCHEDULE_PAUSED
+  REMINDER_ASSIGNED
+  REMINDER_OVERDUE
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        RoleName @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users User[]
+
+  @@map("roles")
+}
+
+model User {
+  id              String   @id @default(uuid())
+  name            String
+  email           String   @unique
+  passwordHash    String
+  roleId          String
+  timezone        String   @default("UTC")
+  dateFormat      String   @default("MM/dd/yyyy")
+  timeFormat      String   @default("12h")
+  notifyOnSent    Boolean  @default(true)
+  notifyOnFailed  Boolean  @default(true)
+  notifyOnOverdue Boolean  @default(true)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  role              Role            @relation(fields: [roleId], references: [id])
+  createdReminders  Reminder[]      @relation("ReminderCreator")
+  assignedReminders Reminder[]      @relation("ReminderAssignee")
+  emailTemplates    EmailTemplate[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+
+  @@index([roleId])
+  @@index([email])
+  @@map("users")
+}
+
+model Category {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  color       String   @default("#3B82F6")
+  description String?
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  reminders      Reminder[]
+  emailTemplates EmailTemplate[]
+
+  @@map("categories")
+}
+
+model EmailTemplate {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  subject     String
+  body        String   @db.Text
+  categoryId  String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category  Category?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  createdBy User       @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  reminders Reminder[]
+
+  @@index([categoryId])
+  @@index([createdById])
+  @@map("email_templates")
+}
+
+model RecurringSchedule {
+  id                   String                  @id @default(uuid())
+  patternType          RecurrencePattern
+  interval             Int                     @default(1)
+  customUnit           CustomRecurrenceUnit?
+  weekdays             Int[]                   @default([])
+  monthlyMode          MonthlyRecurrenceMode?
+  monthDay             Int?
+  weekOfMonth          Int?
+  weekdayForMonthly    Int?
+  monthOfYear          Int?
+  startDate            DateTime
+  endDate              DateTime?
+  maxOccurrences       Int?
+  occurrencesGenerated Int                     @default(0)
+  timeOfDay            String                  // "HH:mm" in 24h local timezone
+  timezone             String                  @default("UTC")
+  status               RecurringScheduleStatus @default(ACTIVE)
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+
+  reminders   Reminder[]
+  occurrences ReminderOccurrence[]
+
+  @@index([status])
+  @@map("recurring_schedules")
+}
+
+model Reminder {
+  id                  String         @id @default(uuid())
+  title               String
+  subject             String
+  body                String         @db.Text
+  categoryId          String?
+  templateId          String?
+  createdById         String
+  assignedToId        String?
+  recurringScheduleId String?
+  timezone            String         @default("UTC")
+  status              ReminderStatus @default(SCHEDULED)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  category          Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  template          EmailTemplate?       @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  createdBy         User                 @relation("ReminderCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  assignedTo        User?                @relation("ReminderAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  recurringSchedule RecurringSchedule?   @relation(fields: [recurringScheduleId], references: [id], onDelete: SetNull)
+  recipients        ReminderRecipient[]
+  occurrences       ReminderOccurrence[]
+  deliveryLogs      EmailDeliveryLog[]
+  notifications     Notification[]
+
+  @@index([createdById])
+  @@index([assignedToId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([recurringScheduleId])
+  @@map("reminders")
+}
+
+model ReminderRecipient {
+  id         String        @id @default(uuid())
+  reminderId String
+  type       RecipientType
+  email      String
+  name       String?
+  createdAt  DateTime      @default(now())
+
+  reminder Reminder @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+
+  @@index([reminderId])
+  @@index([email])
+  @@map("reminder_recipients")
+}
+
+model ReminderOccurrence {
+  id                  String           @id @default(uuid())
+  reminderId          String
+  recurringScheduleId String?
+  occurrenceIndex     Int              @default(1)
+  scheduledAt         DateTime
+  status              OccurrenceStatus @default(SCHEDULED)
+  retryCount          Int              @default(0)
+  maxRetries          Int              @default(3)
+  nextRetryAt         DateTime?
+  processingStartedAt DateTime?
+  sentAt              DateTime?
+  idempotencyKey      String           @unique
+  lastError           String?          @db.Text
+  smtpResponse        String?          @db.Text
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  reminder          Reminder           @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  recurringSchedule RecurringSchedule? @relation(fields: [recurringScheduleId], references: [id], onDelete: SetNull)
+  deliveryLogs      EmailDeliveryLog[]
+
+  @@index([status, scheduledAt])
+  @@index([status, nextRetryAt])
+  @@index([reminderId])
+  @@index([recurringScheduleId])
+  @@map("reminder_occurrences")
+}
+
+model EmailDeliveryLog {
+  id                 String                @id @default(uuid())
+  occurrenceId       String?
+  reminderId         String
+  attemptNumber      Int                   @default(1)
+  status             DeliveryAttemptStatus
+  messageId          String?
+  smtpResponse       String?               @db.Text
+  errorMessage       String?               @db.Text
+  acceptedRecipients String[]              @default([])
+  rejectedRecipients String[]              @default([])
+  attemptedAt        DateTime              @default(now())
+
+  occurrence ReminderOccurrence? @relation(fields: [occurrenceId], references: [id], onDelete: SetNull)
+  reminder   Reminder            @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+
+  @@index([occurrenceId])
+  @@index([reminderId])
+  @@index([attemptedAt])
+  @@map("email_delivery_logs")
+}
+
+model Notification {
+  id         String           @id @default(uuid())
+  userId     String
+  type       NotificationType
+  title      String
+  message    String
+  reminderId String?
+  isRead     Boolean          @default(false)
+  createdAt  DateTime         @default(now())
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminder Reminder? @relation(fields: [reminderId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model SmtpSettings {
+  id                String    @id @default(uuid())
+  host              String
+  port              Int
+  secure            Boolean   @default(false)
+  username          String
+  encryptedPassword String
+  senderName        String
+  senderEmail       String
+  isActive          Boolean   @default(false)
+  lastTestedAt      DateTime?
+  lastTestStatus    String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@map("smtp_settings")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  details    Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
