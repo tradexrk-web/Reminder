@@ -6,6 +6,7 @@ import rateLimit from "express-rate-limit";
 import { env } from "./config/env";
 import { prisma } from "./config/prisma";
 import { errorHandler } from "./middleware/error.middleware";
+import { runSchedulerBatch } from "./services/scheduler.service";
 import authRoutes from "./routes/auth.routes";
 import usersRoutes from "./routes/users.routes";
 import categoriesRoutes from "./routes/categories.routes";
@@ -75,6 +76,24 @@ app.use(errorHandler);
 
 app.listen(env.PORT, () => {
   console.log(`Reminder CRM API running on port ${env.PORT} (${env.NODE_ENV})`);
+
+  if (env.ENABLE_EMBEDDED_WORKER) {
+    console.log(
+      `[Embedded Worker] Enabled (poll interval: ${env.WORKER_POLL_INTERVAL_MS}ms)`
+    );
+    let busy = false;
+    setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        await runSchedulerBatch();
+      } catch (err) {
+        console.error("[Embedded Worker] Error:", (err as Error).message);
+      } finally {
+        busy = false;
+      }
+    }, env.WORKER_POLL_INTERVAL_MS);
+  }
 });
 
 export default app;

@@ -29,6 +29,11 @@ const envSchema = z.object({
   WORKER_BATCH_SIZE: z.coerce.number().default(20),
   WORKER_MAX_RETRIES: z.coerce.number().default(3),
   WORKER_RETRY_BASE_DELAY_MS: z.coerce.number().default(60000),
+  ENABLE_EMBEDDED_WORKER: z
+    .string()
+    .optional()
+    .default("false")
+    .transform((v) => v === "true"),
 });
 
 const parsed = envSchema.safeParse(process.env);
