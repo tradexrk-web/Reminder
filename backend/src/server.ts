@@ -21,9 +21,13 @@ const app = express();
 
 // Security & Middleware
 app.use(helmet());
+const allowedOrigins = env.FRONTEND_URL.split(",")
+  .map((u) => u.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: env.FRONTEND_URL.split(",").map((u) => u.trim()),
+    origin: allowedOrigins.length > 0 ? allowedOrigins : false,
     credentials: true,
   })
 );
