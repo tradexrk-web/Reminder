@@ -23,7 +23,7 @@ const app = express();
 // Security & Middleware
 app.use(helmet());
 const allowedOrigins = env.FRONTEND_URL.split(",")
-  .map((u) => u.trim())
+  .map((u) => u.trim().replace(/\/+$/, ""))
   .filter(Boolean);
 
 app.use(
